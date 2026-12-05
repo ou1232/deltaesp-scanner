@@ -17,6 +17,9 @@ jobs:
           git clone --recursive https://github.com/theos/theos.git $THEOS
           echo "THEOS=$THEOS" >> $GITHUB_ENV
           echo "$THEOS/bin" >> $GITHUB_PATH
+          echo "--- theos makefiles ---"
+          ls $THEOS/makefiles | head -20
+          ls $THEOS/bin | head -20
 
       - name: Fetch iPhoneOS SDK
         run: |
@@ -25,16 +28,23 @@ jobs:
           cd $RUNNER_TEMP/sdks
           git sparse-checkout set iPhoneOS16.5.sdk
           cp -R iPhoneOS16.5.sdk $THEOS/sdks/
+          ls $THEOS/sdks
 
       - name: Build
         working-directory: 挂
         run: |
           set -o pipefail
+          echo "THEOS=$THEOS"
+          ls
           make clean || true
-          make FINALPACKAGE=1 > build.log 2>&1 || { echo "=== BUILD FAILED ==="; tail -100 build.log; exit 1; }
+          if ! make FINALPACKAGE=1 > build.log 2>&1; then
+            echo "=== BUILD FAILED ==="
+            head -60 build.log
+            tail -40 build.log | while IFS= read -r l; do echo "::error::$l"; done
+            exit 1
+          fi
           echo "=== BUILD OK ==="
           tail -20 build.log
-          echo "=== app files ==="
           find .theos -maxdepth 6 -name "*.app" -type d || true
 
       - name: Package IPA
@@ -53,3 +63,10 @@ jobs:
           name: DeltaScanner-ipa
           path: 挂/DeltaScanner.ipa
           if-no-files-found: warn
+
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: build-log
+          path: 挂/build.log
+          if-no-files-found: ignore
