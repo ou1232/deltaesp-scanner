@@ -1,0 +1,9 @@
+Package: com.xiaozheng.deltascanner
+Name: DeltaScanner
+Version: 0.1.0
+Architecture: iphoneos-arm64
+Description: 三角洲内存扫描器（开发调试用）
+Maintainer: xiaozheng
+Author: xiaozheng
+Section: Utilities
+Depends: firmware (>= 14.0)

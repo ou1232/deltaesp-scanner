@@ -1,0 +1,116 @@
+#import "Scanner.h"
+#import <sys/sysctl.h>
+#import <libproc.h>
+#import <string.h>
+
+@implementation ScanHit
+@end
+
+@implementation Scanner
+
++ (int)findGamePID {
+    int mib[4] = {CTL_KERN, KERN_PROC, KERN_PROC_ALL, 0};
+    size_t size = 0;
+    if (sysctl(mib, 4, NULL, &size, NULL, 0) < 0) return -1;
+    if (size == 0) return -1;
+    struct kinfo_proc *procs = (struct kinfo_proc *)malloc(size);
+    if (!procs) return -1;
+    if (sysctl(mib, 4, procs, &size, NULL, 0) < 0) { free(procs); return -1; }
+    int count = (int)(size / sizeof(struct kinfo_proc));
+    int found = -1;
+    for (int i = 0; i < count; i++) {
+        const char *comm = procs[i].kp_proc.p_comm;
+        if (strstr(comm, "dfm") || strstr(comm, "tmgp") || strstr(comm, "Delta")) {
+            found = procs[i].kp_proc.p_pid;
+            break;
+        }
+    }
+    free(procs);
+    return found;
+}
+
++ (NSString *)procName:(int)pid {
+    char path[PROC_PIDPATHINFO_MAXSIZE];
+    memset(path, 0, sizeof(path));
+    if (proc_pidpath(pid, path, sizeof(path)) > 0) {
+        return [NSString stringWithUTF8String:path];
+    }
+    return nil;
+}
+
++ (task_t)attach:(int)pid {
+    task_t task = MACH_PORT_NULL;
+    kern_return_t kr = task_for_pid(mach_task_self(), pid, &task);
+    return (kr == KERN_SUCCESS) ? task : MACH_PORT_NULL;
+}
+
++ (BOOL)readMem:(task_t)task addr:(uint64_t)addr buf:(void *)buf size:(size_t)size {
+    if (task == MACH_PORT_NULL || addr == 0 || buf == NULL || size == 0) return NO;
+    mach_vm_size_t out = 0;
+    kern_return_t kr = mach_vm_read_overwrite(task,
+        (mach_vm_address_t)addr, (mach_vm_size_t)size,
+        (mach_vm_address_t)buf, &out);
+    return (kr == KERN_SUCCESS && out == size);
+}
+
++ (uint64_t)mainBase:(int)pid {
+    struct proc_regionwithpathinfo rwpi;
+    uint64_t next = 0;
+    while (proc_pidinfo(pid, PROC_PIDREGIONPATHINFO, next, &rwpi, sizeof(rwpi)) == sizeof(rwpi)) {
+        NSString *path = [NSString stringWithUTF8String:rwpi.prp_vip.vip_path];
+        if (path.length > 0 && [path containsString:@".app/"]) {
+            return rwpi.prp_prinfo.pri_address;
+        }
+        uint64_t endA = rwpi.prp_prinfo.pri_address + rwpi.prp_prinfo.pri_size;
+        if (endA <= next) break;
+        next = endA;
+    }
+    return 0;
+}
+
++ (NSArray<ScanHit *> *)searchFloat:(task_t)task value:(float)target max:(int)max {
+    NSMutableArray<ScanHit *> *out = [NSMutableArray array];
+    mach_vm_address_t addr = 0;
+    mach_vm_size_t size = 0;
+    natural_t depth = 0;
+    vm_region_submap_info_data_64_t info;
+    mach_msg_type_number_t count = VM_REGION_SUBMAP_INFO_COUNT_64;
+    uint8_t chunk[8192];
+    while (mach_vm_region(task, &addr, &size, VM_REGION_SUBMAP_INFO_64,
+                          (vm_region_info_t)&info, &count, &depth) == KERN_SUCCESS) {
+        if ((info.protection & VM_PROT_READ) && (info.protection & VM_PROT_WRITE)) {
+            uint64_t end = addr + size;
+            for (uint64_t cur = addr; cur < end; cur += sizeof(chunk)) {
+                size_t len = (size_t)((end - cur < sizeof(chunk)) ? (end - cur) : sizeof(chunk));
+                if (![Scanner readMem:task addr:cur buf:chunk size:len]) break;
+                for (size_t i = 0; i + 4 <= len; i += 4) {
+                    float v;
+                    memcpy(&v, chunk + i, 4);
+                    if (v == target) {
+                        ScanHit *h = [ScanHit new];
+                        h.addr = cur + i;
+                        h.value = v;
+                        [out addObject:h];
+                        if ((int)out.count >= max) return out;
+                    }
+                }
+            }
+        }
+        addr += size;
+        count = VM_REGION_SUBMAP_INFO_COUNT_64;
+    }
+    return out;
+}
+
++ (NSArray<ScanHit *> *)filterFloat:(task_t)task addrs:(NSArray<ScanHit *> *)list value:(float)target {
+    NSMutableArray<ScanHit *> *out = [NSMutableArray array];
+    for (ScanHit *h in list) {
+        float v = 0;
+        if ([Scanner readMem:task addr:h.addr buf:&v size:4] && v == target) {
+            [out addObject:h];
+        }
+    }
+    return out;
+}
+
+@end
