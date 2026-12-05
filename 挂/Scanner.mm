@@ -1,6 +1,7 @@
 #import "Scanner.h"
 #import <sys/sysctl.h>
 #import <string.h>
+#import <mach/mach_vm.h>
 
 #ifndef PROC_PIDPATHINFO_MAXSIZE
 #define PROC_PIDPATHINFO_MAXSIZE 1024
@@ -51,10 +52,9 @@
 
 + (BOOL)readMem:(task_t)task addr:(uint64_t)addr buf:(void *)buf size:(size_t)size {
     if (task == MACH_PORT_NULL || addr == 0 || buf == NULL || size == 0) return NO;
-    mach_vm_size_t out = 0;
-    kern_return_t kr = mach_vm_read_overwrite(task,
-        (mach_vm_address_t)addr, (mach_vm_size_t)size,
-        (mach_vm_address_t)buf, &out);
+    vm_size_t out = 0;
+    kern_return_t kr = vm_read_overwrite(task, (vm_address_t)addr, (vm_size_t)size,
+                                         (vm_address_t)buf, &out);
     return (kr == KERN_SUCCESS && out == size);
 }
 
@@ -64,10 +64,10 @@
     mach_vm_address_t addr = 0;
     mach_vm_size_t size = 0;
     natural_t depth = 0;
-    vm_region_submap_info_data_64_t info;
-    mach_msg_type_number_t count = VM_REGION_SUBMAP_INFO_COUNT_64;
+    vm_region_basic_info_data_64_t info;
+    mach_msg_type_number_t count = VM_REGION_BASIC_INFO_COUNT_64;
     uint32_t magic = 0;
-    while (mach_vm_region(task, &addr, &size, VM_REGION_SUBMAP_INFO_64,
+    while (mach_vm_region(task, &addr, &size, VM_REGION_BASIC_INFO_64,
                           (vm_region_info_t)&info, &count, &depth) == KERN_SUCCESS) {
         if ([Scanner readMem:task addr:addr buf:&magic size:4] && magic == 0xfeedfacf) {
             mach_port_deallocate(mach_task_self(), task);
@@ -76,7 +76,7 @@
         mach_vm_address_t next = addr + size;
         if (next <= addr) break;
         addr = next;
-        count = VM_REGION_SUBMAP_INFO_COUNT_64;
+        count = VM_REGION_BASIC_INFO_COUNT_64;
     }
     mach_port_deallocate(mach_task_self(), task);
     return 0;
@@ -87,10 +87,10 @@
     mach_vm_address_t addr = 0;
     mach_vm_size_t size = 0;
     natural_t depth = 0;
-    vm_region_submap_info_data_64_t info;
-    mach_msg_type_number_t count = VM_REGION_SUBMAP_INFO_COUNT_64;
+    vm_region_basic_info_data_64_t info;
+    mach_msg_type_number_t count = VM_REGION_BASIC_INFO_COUNT_64;
     uint8_t chunk[8192];
-    while (mach_vm_region(task, &addr, &size, VM_REGION_SUBMAP_INFO_64,
+    while (mach_vm_region(task, &addr, &size, VM_REGION_BASIC_INFO_64,
                           (vm_region_info_t)&info, &count, &depth) == KERN_SUCCESS) {
         if ((info.protection & VM_PROT_READ) && (info.protection & VM_PROT_WRITE)) {
             uint64_t end = addr + size;
@@ -113,7 +113,7 @@
         mach_vm_address_t next = addr + size;
         if (next <= addr) break;
         addr = next;
-        count = VM_REGION_SUBMAP_INFO_COUNT_64;
+        count = VM_REGION_BASIC_INFO_COUNT_64;
     }
     return out;
 }
