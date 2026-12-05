@@ -1,0 +1,46 @@
+name: build-ipa
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [ main ]
+
+jobs:
+  build:
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install Theos
+        run: |
+          export THEOS=$RUNNER_TEMP/theos
+          git clone --recursive https://github.com/theos/theos.git $THEOS
+          echo "THEOS=$THEOS" >> $GITHUB_ENV
+          echo "$THEOS/bin" >> $GITHUB_PATH
+
+      - name: Fetch iPhoneOS SDK
+        run: |
+          mkdir -p $THEOS/sdks
+          curl -fL -o $THEOS/sdks/iPhoneOS16.5.sdk.tar.xz \
+            https://github.com/theos/sdks/releases/download/master/iPhoneOS16.5.sdk.tar.xz
+          cd $THEOS/sdks && tar -xf iPhoneOS16.5.sdk.tar.xz
+
+      - name: Build
+        working-directory: 挂
+        run: |
+          make clean || true
+          make package FINALPACKAGE=1
+
+      - name: Package IPA
+        working-directory: 挂
+        run: |
+          APP=$(find .theos/_ -name "*.app" -maxdepth 4 | head -1)
+          echo "APP=$APP"
+          mkdir -p Payload
+          cp -R "$APP" Payload/
+          zip -qr DeltaScanner.ipa Payload
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: DeltaScanner-ipa
+          path: 挂/DeltaScanner.ipa
