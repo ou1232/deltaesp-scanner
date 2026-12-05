@@ -102,9 +102,9 @@
     NSMutableArray<ScanHit *> *out = [NSMutableArray array];
     const int capacity = max;
     __block BOOL stop = NO;
-    uint8_t chunk[8192];
     [Scanner eachRegion:task cb:^(uint64_t addr, uint64_t size, vm_prot_t prot) {
         if (!(prot & VM_PROT_READ) || !(prot & VM_PROT_WRITE)) return;
+        uint8_t chunk[8192];
         uint64_t end = addr + size;
         for (uint64_t cur = addr; cur < end; cur += sizeof(chunk)) {
             size_t len = (size_t)((end - cur < sizeof(chunk)) ? (end - cur) : sizeof(chunk));
