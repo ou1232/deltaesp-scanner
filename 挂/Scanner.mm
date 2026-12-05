@@ -68,7 +68,7 @@
     while (1) {
         count = VM_REGION_BASIC_INFO_COUNT_64;
         object_name = MACH_PORT_NULL;
-        kern_return_t kr = vm_region_64(task, (vm_address_t *)&addr, &size,
+        kern_return_t kr = vm_region_64(task, &addr, &size,
                                         VM_REGION_BASIC_INFO_64,
                                         (vm_region_info_t)&info, &count, &object_name);
         if (object_name != MACH_PORT_NULL) mach_port_deallocate(mach_task_self(), object_name);
@@ -98,25 +98,35 @@
     return hit;
 }
 
-+ (NSArray<ScanHit *> *)searchFloat:(task_t)task value:(float)target max:(int)max {
++ (NSArray<ScanHit *> *)searchFloat:(task_t)task value:(double)target width:(int)width intMode:(BOOL)intMode max:(int)max {
     NSMutableArray<ScanHit *> *out = [NSMutableArray array];
     const int capacity = max;
     __block BOOL stop = NO;
     [Scanner eachRegion:task cb:^(uint64_t addr, uint64_t size, vm_prot_t prot) {
         if (!(prot & VM_PROT_READ) || !(prot & VM_PROT_WRITE)) return;
-        uint8_t chunk[8192];
+        uint8_t chunk[16384];
         uint64_t end = addr + size;
         for (uint64_t cur = addr; cur < end; cur += sizeof(chunk)) {
             size_t len = (size_t)((end - cur < sizeof(chunk)) ? (end - cur) : sizeof(chunk));
             if (![Scanner readMem:task addr:cur buf:chunk size:len]) break;
-            for (size_t i = 0; i + 4 <= len; i += 4) {
-                float v;
-                memcpy(&v, chunk + i, 4);
-                if (v == target) {
-                    ScanHit *h = [ScanHit new];
-                    h.addr = cur + i;
-                    h.value = v;
-                    [out addObject:h];
+            for (size_t i = 0; i + (size_t)width <= len; i += (size_t)width) {
+                BOOL ok = NO;
+                double v = 0;
+                if (width == 4) {
+                    if (intMode) {
+                        int32_t x; memcpy(&x, chunk + i, 4); v = (double)x; ok = (v == target);
+                    } else {
+                        float x; memcpy(&x, chunk + i, 4); v = (double)x; ok = (v == target);
+                    }
+                } else {
+                    int16_t x; memcpy(&x, chunk + i, 2); v = (double)x; ok = (v == target);
+                }
+                if (ok) {
+                    ScanHit *h2 = [ScanHit new];
+                    h2.addr = cur + i;
+                    h2.value = v;
+                    h2.width = width;
+                    [out addObject:h2];
                     if ((int)out.count >= capacity) { stop = YES; return; }
                 }
             }
@@ -126,12 +136,18 @@
     return out;
 }
 
-+ (NSArray<ScanHit *> *)filterFloat:(task_t)task addrs:(NSArray<ScanHit *> *)list value:(float)target {
++ (NSArray<ScanHit *> *)filterFloat:(task_t)task hits:(NSArray<ScanHit *> *)list value:(double)target {
     NSMutableArray<ScanHit *> *out = [NSMutableArray array];
-    for (ScanHit *h in list) {
-        float v = 0;
-        if ([Scanner readMem:task addr:h.addr buf:&v size:4] && v == target) {
-            [out addObject:h];
+    for (ScanHit *h2 in list) {
+        uint8_t buf[4] = {0};
+        if (![Scanner readMem:task addr:h2.addr buf:buf size:(size_t)h2.width]) continue;
+        if (h2.width == 4) {
+            int32_t xi; memcpy(&xi, buf, 4);
+            float xf; memcpy(&xf, buf, 4);
+            if ((double)xi == target || (double)xf == target) [out addObject:h2];
+        } else {
+            int16_t x; memcpy(&x, buf, 2);
+            if ((double)x == target) [out addObject:h2];
         }
     }
     return out;
