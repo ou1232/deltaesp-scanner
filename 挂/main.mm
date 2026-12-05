@@ -15,6 +15,7 @@
 @property (nonatomic, assign) int pid;
 @property (nonatomic, assign) task_t task;
 @property (nonatomic, assign) uint64_t base;
+@property (nonatomic, strong) UISegmentedControl *typeSeg;
 @end
 
 @implementation ScanViewController
@@ -55,7 +56,12 @@
     [self.filterButton addTarget:self action:@selector(onFilter) forControlEvents:UIControlEventTouchUpInside];
     [self.view addSubview:self.filterButton];
 
-    CGFloat top = 226;
+    self.typeSeg = [[UISegmentedControl alloc] initWithItems:@[@"浮点", @"整数32", @"整数16"]];
+    self.typeSeg.frame = CGRectMake(16, 224, w - 32, 32);
+    self.typeSeg.selectedSegmentIndex = 0;
+    [self.view addSubview:self.typeSeg];
+
+    CGFloat top = 264;
     self.table = [[UITableView alloc] initWithFrame:CGRectMake(0, top, w, self.view.bounds.size.height - top) style:UITableViewStylePlain];
     self.table.dataSource = self;
     self.table.delegate = self;
@@ -92,12 +98,14 @@
         [self refreshTarget];
         if (self.task == MACH_PORT_NULL) return;
     }
-    float target = [self.inputField.text floatValue];
+    double target = [self.inputField.text doubleValue];
+    int width = (self.typeSeg.selectedSegmentIndex == 2) ? 2 : 4;
+    BOOL intMode = (self.typeSeg.selectedSegmentIndex != 0);
     self.statusLabel.text = @"扫描中...";
     __weak typeof(self) weakSelf = self;
     task_t t = self.task;
     dispatch_async(dispatch_get_global_queue(QOS_CLASS_USER_INITIATED, 0), ^{
-        NSArray<ScanHit *> *r = [Scanner searchFloat:t value:target max:200];
+        NSArray<ScanHit *> *r = [Scanner searchFloat:t value:target width:width intMode:intMode max:300];
         dispatch_async(dispatch_get_main_queue(), ^{
             [weakSelf.hits setArray:r];
             [weakSelf.table reloadData];
@@ -112,12 +120,12 @@
         self.statusLabel.text = @"先做一次首次扫描";
         return;
     }
-    float target = [self.inputField.text floatValue];
+    double target = [self.inputField.text doubleValue];
     __weak typeof(self) weakSelf = self;
     task_t t = self.task;
     NSArray<ScanHit *> *prev = [self.hits copy];
     dispatch_async(dispatch_get_global_queue(QOS_CLASS_USER_INITIATED, 0), ^{
-        NSArray<ScanHit *> *r = [Scanner filterFloat:t addrs:prev value:target];
+        NSArray<ScanHit *> *r = [Scanner filterFloat:t hits:prev value:target];
         dispatch_async(dispatch_get_main_queue(), ^{
             [weakSelf.hits setArray:r];
             [weakSelf.table reloadData];
