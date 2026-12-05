@@ -17,6 +17,7 @@ jobs:
           git clone --recursive https://github.com/theos/theos.git $THEOS
           echo "THEOS=$THEOS" >> $GITHUB_ENV
           echo "$THEOS/bin" >> $GITHUB_PATH
+          brew install ldid
           echo "--- theos makefiles ---"
           ls $THEOS/makefiles | head -20
           ls $THEOS/bin | head -20
