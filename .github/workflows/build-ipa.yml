@@ -29,14 +29,18 @@ jobs:
       - name: Build
         working-directory: 挂
         run: |
+          set -x
           make clean || true
-          make package FINALPACKAGE=1
+          make FINALPACKAGE=1 2>&1 | tail -60
+          echo "--- exit: $? ---"
+          find .theos/_ -maxdepth 4 -name "*.app" || true
 
       - name: Package IPA
         working-directory: 挂
         run: |
-          APP=$(find .theos/_ -name "*.app" -maxdepth 4 | head -1)
+          APP=$(find .theos/_ -maxdepth 4 -name "*.app" | head -1)
           echo "APP=$APP"
+          if [ -z "$APP" ]; then echo "no .app produced"; exit 1; fi
           mkdir -p Payload
           cp -R "$APP" Payload/
           zip -qr DeltaScanner.ipa Payload
@@ -45,3 +49,4 @@ jobs:
         with:
           name: DeltaScanner-ipa
           path: 挂/DeltaScanner.ipa
+          if-no-files-found: warn
