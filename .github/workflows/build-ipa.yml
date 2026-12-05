@@ -21,9 +21,10 @@ jobs:
       - name: Fetch iPhoneOS SDK
         run: |
           mkdir -p $THEOS/sdks
-          curl -fL -o $THEOS/sdks/iPhoneOS16.5.sdk.tar.xz \
-            https://github.com/theos/sdks/releases/download/master/iPhoneOS16.5.sdk.tar.xz
-          cd $THEOS/sdks && tar -xf iPhoneOS16.5.sdk.tar.xz
+          git clone --filter=blob:none --sparse https://github.com/theos/sdks.git $RUNNER_TEMP/sdks
+          cd $RUNNER_TEMP/sdks
+          git sparse-checkout set iPhoneOS16.5.sdk
+          cp -R iPhoneOS16.5.sdk $THEOS/sdks/
 
       - name: Build
         working-directory: 挂
