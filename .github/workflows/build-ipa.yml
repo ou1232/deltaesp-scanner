@@ -29,21 +29,24 @@ jobs:
       - name: Build
         working-directory: 挂
         run: |
-          set -x
+          set -o pipefail
           make clean || true
-          make FINALPACKAGE=1 2>&1 | tail -60
-          echo "--- exit: $? ---"
-          find .theos/_ -maxdepth 4 -name "*.app" || true
+          make FINALPACKAGE=1 > build.log 2>&1 || { echo "=== BUILD FAILED ==="; tail -100 build.log; exit 1; }
+          echo "=== BUILD OK ==="
+          tail -20 build.log
+          echo "=== app files ==="
+          find .theos -maxdepth 6 -name "*.app" -type d || true
 
       - name: Package IPA
         working-directory: 挂
         run: |
-          APP=$(find .theos/_ -maxdepth 4 -name "*.app" | head -1)
+          APP=$(find .theos -name "*.app" -type d | head -1)
           echo "APP=$APP"
-          if [ -z "$APP" ]; then echo "no .app produced"; exit 1; fi
-          mkdir -p Payload
+          if [ -z "$APP" ]; then find .theos -maxdepth 6 -print | head -60; exit 1; fi
+          rm -rf Payload && mkdir -p Payload
           cp -R "$APP" Payload/
           zip -qr DeltaScanner.ipa Payload
+          ls -la DeltaScanner.ipa
 
       - uses: actions/upload-artifact@v4
         with:
