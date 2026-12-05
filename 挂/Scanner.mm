@@ -1,7 +1,10 @@
 #import "Scanner.h"
 #import <sys/sysctl.h>
-#import <libproc.h>
 #import <string.h>
+
+#ifndef PROC_PIDPATHINFO_MAXSIZE
+#define PROC_PIDPATHINFO_MAXSIZE 1024
+#endif
 
 @implementation ScanHit
 @end
@@ -30,10 +33,12 @@
 }
 
 + (NSString *)procName:(int)pid {
-    char path[PROC_PIDPATHINFO_MAXSIZE];
-    memset(path, 0, sizeof(path));
-    if (proc_pidpath(pid, path, sizeof(path)) > 0) {
-        return [NSString stringWithUTF8String:path];
+    int mib[4] = {CTL_KERN, KERN_PROC, KERN_PROC_PID, pid};
+    struct kinfo_proc info;
+    size_t size = sizeof(info);
+    memset(&info, 0, sizeof(info));
+    if (sysctl(mib, 4, &info, &size, NULL, 0) == 0) {
+        return [NSString stringWithUTF8String:info.kp_proc.p_comm];
     }
     return nil;
 }
@@ -54,17 +59,26 @@
 }
 
 + (uint64_t)mainBase:(int)pid {
-    struct proc_regionwithpathinfo rwpi;
-    uint64_t next = 0;
-    while (proc_pidinfo(pid, PROC_PIDREGIONPATHINFO, next, &rwpi, sizeof(rwpi)) == sizeof(rwpi)) {
-        NSString *path = [NSString stringWithUTF8String:rwpi.prp_vip.vip_path];
-        if (path.length > 0 && [path containsString:@".app/"]) {
-            return rwpi.prp_prinfo.pri_address;
+    task_t task = [Scanner attach:pid];
+    if (task == MACH_PORT_NULL) return 0;
+    mach_vm_address_t addr = 0;
+    mach_vm_size_t size = 0;
+    natural_t depth = 0;
+    vm_region_submap_info_data_64_t info;
+    mach_msg_type_number_t count = VM_REGION_SUBMAP_INFO_COUNT_64;
+    uint32_t magic = 0;
+    while (mach_vm_region(task, &addr, &size, VM_REGION_SUBMAP_INFO_64,
+                          (vm_region_info_t)&info, &count, &depth) == KERN_SUCCESS) {
+        if ([Scanner readMem:task addr:addr buf:&magic size:4] && magic == 0xfeedfacf) {
+            mach_port_deallocate(mach_task_self(), task);
+            return addr;
         }
-        uint64_t endA = rwpi.prp_prinfo.pri_address + rwpi.prp_prinfo.pri_size;
-        if (endA <= next) break;
-        next = endA;
+        mach_vm_address_t next = addr + size;
+        if (next <= addr) break;
+        addr = next;
+        count = VM_REGION_SUBMAP_INFO_COUNT_64;
     }
+    mach_port_deallocate(mach_task_self(), task);
     return 0;
 }
 
@@ -96,7 +110,9 @@
                 }
             }
         }
-        addr += size;
+        mach_vm_address_t next = addr + size;
+        if (next <= addr) break;
+        addr = next;
         count = VM_REGION_SUBMAP_INFO_COUNT_64;
     }
     return out;
